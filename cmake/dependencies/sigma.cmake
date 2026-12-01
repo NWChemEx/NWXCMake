@@ -14,6 +14,34 @@
 
 include_guard()
 include(FetchContent)
+include(nwx_ecosystem_dependency)
+
+# Prefer an installed qcuncertainty-sigma wheel. It carries Sigma's headers and
+# a sigmaConfig.cmake defining nwx::sigma, so this is branch (4) of
+# nwx_ecosystem_dependency (see there for why the lookup is scoped to
+# NWX_VENV_SITE_PACKAGES and why sigma_DIR is unset first). Sigma can not use
+# nwx_ecosystem_dependency itself: its source build below needs the CMaize
+# workarounds, and its default branch is main, not master. A local checkout
+# given with FETCHCONTENT_SOURCE_DIR_SIGMA wins over the wheel, as it does for
+# the other ecosystem dependencies; FetchContent honors it on its own.
+nwx_local_source_override(sigma _sigma_local_dir)
+if(NOT _sigma_local_dir
+   AND NWX_VENV_SITE_PACKAGES
+   AND NOT NWX_ECOSYSTEM_FROM_SOURCE)
+    unset(sigma_DIR CACHE)
+    find_package(sigma CONFIG QUIET
+        PATHS ${NWX_VENV_SITE_PACKAGES} NO_DEFAULT_PATH
+    )
+    if(TARGET nwx::sigma AND sigma_FOUND)
+        message(STATUS "  sigma: installed wheel (${sigma_DIR})")
+        set(_gd_target_sigma "nwx::sigma")
+        list(APPEND _gd_targets nwx::sigma)
+        set(_gd_uses_fc FALSE)
+        unset(_sigma_local_dir)
+        return()
+    endif()
+endif()
+unset(_sigma_local_dir)
 
 # sigma (and the CMaize/CMakePP-Lang machinery it pulls in) is still on an
 # older cmake_minimum_required(), so its dev warnings for policies introduced
@@ -135,8 +163,6 @@ set(ENABLE_EIGEN_SUPPORT ON CACHE BOOL "Include Eigen compatibility headers?")
 # sigma's Eigen::NumTraits specializations, which TensorWrapper's Eigen
 # tensor backend needs for correctness.
 
-if(SKBUILD)
-    LIST(APPEND _gd_targets nwx::sigma)
-else()
-    LIST(APPEND _gd_targets sigma)
-endif()
+# Built from source, Sigma's target is the plain "sigma" CMaize defines, even
+# in a wheel build (SKBUILD); nwx::sigma only ever comes from the wheel above.
+list(APPEND _gd_targets sigma)
